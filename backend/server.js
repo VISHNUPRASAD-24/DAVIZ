@@ -29,14 +29,53 @@ import { getStudentData } from './services/studentQueryService.js';
 
 const app = express();
 
-app.use(cors({
-  origin: ["http://localhost:5173", "http://localhost:5174"],
-  credentials: true
-}));
+app.use(cors());
 app.use(express.json());
 
-app.get("/", (req, res) => {
-  res.send("DAVIZ backend is running");
+// Graceful offline fallback when MongoDB is not connected
+app.use('/api', (req, res, next) => {
+  if (mongoose.connection.readyState === 1) {
+    return next();
+  }
+  if (req.path.startsWith('/chat')) {
+    return next();
+  }
+  if (req.method === 'GET') {
+    if (req.path === '/analytics/overview') {
+      return res.json({
+        totalStudents: 0,
+        totalSubjects: 0,
+        averageMarks: 0,
+        averageAttendance: 0,
+        upcomingExams: 0,
+        notices: 0
+      });
+    }
+    if (req.path === '/students' || req.path.startsWith('/students')) {
+      if (req.path === '/students' || req.path === '/students/') {
+        return res.json({
+          success: true,
+          total: 0,
+          totalPages: 1,
+          currentPage: parseInt(req.query.page || '1', 10),
+          students: []
+        });
+      }
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+    if (req.path.startsWith('/academics') || req.path.startsWith('/attendance')) {
+      return res.json({ success: true, count: 0, data: [] });
+    }
+    if (req.path.startsWith('/exams') || req.path.startsWith('/fees') || req.path.startsWith('/notices') || req.path.startsWith('/timetable') || req.path.startsWith('/marks')) {
+      return res.json([]);
+    }
+    return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+  }
+  return res.status(503).json({
+    success: false,
+    error: 'Service temporarily unavailable (database offline)',
+    message: 'Database offline'
+  });
 });
 
 app.use("/api/students", studentRoutes);
@@ -84,23 +123,52 @@ app.get("/api/academics/:regNo", async (req, res) => {
 
 app.use("/api/analytics", analyticsRoutes);
 
-const PORT = 5000;
+// Mongoose offline error middleware
+app.use((err, req, res, next) => {
+  if (
+    err?.name === 'MongooseError' ||
+    err?.name === 'MongoNetworkError' ||
+    (err?.message && err.message.includes('buffering timed out'))
+  ) {
+    console.warn('[AI Studio] Database offline — returning mock empty response');
+    if (req.method === 'GET') {
+      return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+    }
+    return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+  }
+  next(err);
+});
 
+// Serve built frontend static files
+const frontendDistPath = path.join(__dirname, "../frontend/dist");
+app.use(express.static(frontendDistPath));
+
+// SPA fallback for client-side routes
+app.use((req, res, next) => {
+  if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/chat')) {
+    return res.sendFile(path.join(frontendDistPath, "index.html"));
+  }
+  next();
+});
+
+const PORT = process.env.PORT || 3000;
+
+mongoose.set('bufferCommands', false);
 mongoose
-  .connect("mongodb://127.0.0.1:27017/daviz")
+  .connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/daviz", {
+    serverSelectionTimeoutMS: 2000
+  })
   .then(() => {
     console.log("-----------------------------------------");
     console.log("✅ MongoDB Connected Successfully");
-    console.log("📡 Database: daviz");
     console.log("-----------------------------------------");
-
-    app.listen(PORT, () => {
-      console.log(`🚀 DAVIZ Server running on port ${PORT}`);
-      console.log(`🔗 API Endpoint: http://localhost:${PORT}/api`);
-      console.log("-----------------------------------------");
-    });
   })
   .catch((err) => {
-    console.error("❌ MongoDB Connection Error:", err);
-    console.log("Please ensure MongoDB is installed and running on 127.0.0.1:27017");
+    console.warn("⚠️ MongoDB not connected — some database features will use offline fallback:", err.message);
   });
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`🚀 DAVIZ Server running on http://0.0.0.0:${PORT}`);
+  console.log(`🔗 API Endpoint: http://localhost:${PORT}/api`);
+  console.log("-----------------------------------------");
+});

@@ -22,7 +22,7 @@ const AdminDashboard = () => {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      const res = await fetch('http://localhost:5000/api/students');
+      const res = await fetch('/api/students');
       if (!res.ok) throw new Error('Failed to fetch students');
       const data = await res.json();
       setStudents(data);
@@ -57,7 +57,7 @@ const AdminDashboard = () => {
     };
 
     try {
-      const res = await fetch('http://localhost:5000/api/students', {
+      const res = await fetch('/api/students', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newStudent)

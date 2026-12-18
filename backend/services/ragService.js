@@ -1,4 +1,4 @@
-import { collegeKnowledge } from '../../src/knowledge/collegeData.js';
+import { collegeKnowledge } from '../../frontend/src/knowledge/collegeData.js';
 import dotenv from 'dotenv';
 
 // Load env explicitly here because this might be used independently, though server.js already loads it.
